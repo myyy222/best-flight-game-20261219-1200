@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Coast Patrol — a browser flight game</title>
+<meta name="description" content="Fly the Kestrel K-9 over Ember Coast: thread rings, drop cargo, answer rescue beacons and bring her home on the fuel you have.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="sky" width="1280" height="720" aria-label="Ember Coast Patrol flight view"></canvas>
+  <div id="vignette" aria-hidden="true"></div>
+  <section id="panel" aria-live="polite"></section>
+  <footer id="hintbar">
+    <span><b>W/S</b> throttle</span>
+    <span><b>←→↑↓</b> or mouse — fly</span>
+    <span><b>A/D</b> bank</span>
+    <span><b>Q/E</b> rudder</span>
+    <span><b>G</b> gear</span>
+    <span><b>F</b> flaps</span>
+    <span><b>X</b> drop cargo</span>
+    <span><b>C</b> camera</span>
+    <span><b>P</b> pause</span>
+    <span><b>M</b> sound</span>
+  </footer>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
