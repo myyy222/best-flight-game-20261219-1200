@@ -25,6 +25,14 @@ Then open http://localhost:8080 in a desktop browser. The game is static files u
 3. **Coast Cargo** — three parachute crates for three drop zones; lead the drop, mind the wind.
 4. **Beacon Rescue** — a low pass at Cinder Beacon at last light, then race the dark home.
 5. **Storm Return** — airborne over the sea on a quarter tank, crosswind landing on a wet strip.
+6. **Harbour Patrol** — sweep past the lighthouse and thread the channel rings over the ferry lane.
+7. **Pier Airshow** — slalom the balloon gates in formation, smoke on for the low pass at Port Sable.
+8. **Night Mail** — after dark, drop the mail on the dock lights and land by the runway lamps.
+
+Two wingmen, EMBER 2 and EMBER 3, form up on you for every sortie; fishing boats and a ferry
+work the harbour, balloons drift over the valley, cars run the coast road, turbines turn on
+the ridge and the lighthouse sweeps its beam after dark. The tower and your wingmen keep up
+a running radio commentary on the HUD.
 
 Fuel burns, gear and flaps have speed limits, stalls drop the nose, hard arrivals bend the
 airframe, and every landing is graded S–D on sink rate, alignment and where you put her down.
@@ -47,12 +55,13 @@ airframe, and every landing is graded S–D on sink rate, alignment and where yo
 ## Files
 
 - `game/index.html` + `game/style.css` — the page and its panels
-- `game/src/config.js` — aircraft card, airfield, the five missions
-- `game/src/world.js` — the analytic heightfield coast, town, trees, lights
+- `game/src/config.js` — aircraft card, airfield, the eight missions
+- `game/src/world.js` — the analytic heightfield coast, town, harbour, road, river, trees, lights
 - `game/src/physics.js` — flight model: lift, stall, fuel, damage, landing grades
-- `game/src/render.js` — software-3D renderer: terrain, sea, runway, rings, the Kestrel
-- `game/src/hud.js` — HUD tapes, compass, horizon, minimap, lit cockpit gauges
-- `game/src/audio.js` — synthesised engine, wind and chimes (WebAudio)
+- `game/src/render.js` — software-3D renderer: terrain, sea, harbour, lighthouse, runway, rings, aircraft
+- `game/src/traffic.js` — wingmen in formation, boats, balloons, cars and radio chatter
+- `game/src/hud.js` — HUD tapes, compass, horizon, radio line, G/AoA, minimap, lit cockpit gauges
+- `game/src/audio.js` — synthesised engine, wind, chimes, radio squawks and stall horn (WebAudio)
 - `game/src/input.js`, `game/src/shots.js`, `game/src/main.js` — controls, screenshot poses, game flow
 - `main.ts` — hands the game in: copies `game/` + `screenshots/` to `/output`, writes `dossier.json`
 - `vendor/makefun-game.ts` — the kit's dossier library, unchanged

@@ -4,24 +4,41 @@
 
 import { AIRFIELD, VIEW, WORLD } from "./config.js";
 import { clamp, hash2, lerp } from "./random.js";
-import { BUILDINGS, CLOUDS, FARM_BUILDINGS, FIELD_LIGHTS, TREES, biomeColour, terrainHeight } from "./world.js";
+import {
+  BUILDINGS,
+  CLOUDS,
+  COAST_ROAD,
+  FARM_BUILDINGS,
+  FIELD_LIGHTS,
+  HARBOUR,
+  LIGHTHOUSE,
+  RIVER,
+  TREES,
+  TURBINES,
+  biomeColour,
+  terrainHeight,
+} from "./world.js";
 
 export const PALETTES = {
   day: {
     skyTop: "#2e6fb7", skyMid: "#7db8dd", horizon: "#f6d9a8", fog: [214, 220, 205],
-    sun: "#fff3c4", sunDir: { x: -0.55, y: 0.62, z: -0.45 }, ambient: 0.62, sea: "#1d6f8e",
+    sun: "#fff3c4", sunDir: { x: -0.55, y: 0.62, z: -0.45 }, ambient: 0.62, sea: "#1d6f8e", seaDeep: "#1a6482",
   },
   golden: {
     skyTop: "#33549e", skyMid: "#7d9fd0", horizon: "#ffc98a", fog: [232, 205, 168],
-    sun: "#ffe9b0", sunDir: { x: -0.78, y: 0.34, z: -0.38 }, ambient: 0.55, sea: "#256d8c",
+    sun: "#ffe9b0", sunDir: { x: -0.78, y: 0.34, z: -0.38 }, ambient: 0.55, sea: "#256d8c", seaDeep: "#205f7c",
   },
   dusk: {
     skyTop: "#2b2a5e", skyMid: "#8a5a8e", horizon: "#ff9e64", fog: [198, 150, 140],
-    sun: "#ffd9a0", sunDir: { x: -0.9, y: 0.13, z: -0.25 }, ambient: 0.42, sea: "#274b74",
+    sun: "#ffd9a0", sunDir: { x: -0.9, y: 0.13, z: -0.25 }, ambient: 0.42, sea: "#274b74", seaDeep: "#21405f",
   },
   storm: {
     skyTop: "#3c4a5a", skyMid: "#6d7f8f", horizon: "#b9c2bd", fog: [168, 178, 176],
-    sun: "#e8ece4", sunDir: { x: -0.4, y: 0.55, z: -0.4 }, ambient: 0.5, sea: "#2c5a6e",
+    sun: "#e8ece4", sunDir: { x: -0.4, y: 0.55, z: -0.4 }, ambient: 0.5, sea: "#2c5a6e", seaDeep: "#264e60",
+  },
+  night: {
+    skyTop: "#0a1230", skyMid: "#1d2c52", horizon: "#5a4a72", fog: [52, 58, 86],
+    sun: "#f4f0e2", sunDir: { x: 0.45, y: 0.72, z: -0.35 }, ambient: 0.34, sea: "#12283e", seaDeep: "#0e2033",
   },
 };
 
@@ -121,18 +138,47 @@ export class Renderer {
     };
     const sun = this.project(sunPoint);
     if (sun) {
-      const glow = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, 260);
+      const glow = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, 300);
       glow.addColorStop(0, "rgba(255,244,200,0.95)");
-      glow.addColorStop(0.18, "rgba(255,214,140,0.55)");
+      glow.addColorStop(0.18, "rgba(255,214,140,0.5)");
       glow.addColorStop(1, "rgba(255,200,120,0)");
       ctx.fillStyle = glow;
-      ctx.fillRect(sun.x - 270, sun.y - 270, 540, 540);
+      ctx.fillRect(sun.x - 310, sun.y - 310, 620, 620);
       ctx.beginPath();
       ctx.arc(sun.x, sun.y, 30, 0, Math.PI * 2);
       ctx.fillStyle = palette.sun;
       ctx.fill();
+      // A soft lens flare stepping across the frame from the sun.
+      if (palette.ambient > 0.4) {
+        for (const [t, r, alpha] of [[0.35, 26, 0.1], [0.62, 44, 0.07], [0.9, 18, 0.12]]) {
+          const fx = sun.x + (this.width / 2 - sun.x) * t * 1.6;
+          const fy = sun.y + (this.height / 2 - sun.y) * t * 1.6;
+          ctx.beginPath();
+          ctx.arc(fx, fy, r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255,226,170,${alpha})`;
+          ctx.fill();
+        }
+      }
     }
-    void time;
+    // Stars prick through at dusk and take over at night; the moon rides
+    // where the sun would be, small and bright.
+    if (palette.ambient < 0.46) {
+      const strength = clamp((0.46 - palette.ambient) * 6, 0, 1);
+      for (let i = 0; i < 190; i += 1) {
+        const sx = hash2(i, 17, 3) * this.width;
+        const sy = hash2(i, 29, 3) * this.height * 0.52;
+        const twinkle = 0.55 + 0.45 * Math.sin(time * 2.2 + i * 1.93);
+        ctx.fillStyle = `rgba(255,250,235,${0.75 * strength * twinkle})`;
+        const r = hash2(i, 41, 3) > 0.92 ? 1.9 : 1.1;
+        ctx.fillRect(sx, sy, r, r);
+      }
+    }
+    // A haze band sits on the horizon so distant ground melts into sky.
+    const haze = ctx.createLinearGradient(0, this.height * 0.34, 0, this.height * 0.62);
+    haze.addColorStop(0, "rgba(255,240,214,0)");
+    haze.addColorStop(1, `rgba(${palette.fog[0]},${palette.fog[1]},${palette.fog[2]},0.34)`);
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, this.height * 0.34, this.width, this.height * 0.28);
   }
 
   drawClouds(palette, time, wind) {
@@ -148,25 +194,59 @@ export class Renderer {
       const base = cloud.scale * p.scale;
       if (base < 6) continue;
       const fogT = clamp(p.z / 10000, 0, 0.75);
-      ctx.fillStyle = `rgba(${Math.round(lerp(255, palette.fog[0], fogT))},${Math.round(lerp(250, palette.fog[1], fogT))},${Math.round(lerp(246, palette.fog[2], fogT))},0.66)`;
-      for (let i = 0; i < cloud.puffs; i += 1) {
-        const jitter = hash2(cloud.seed, i, 3) - 0.5;
-        const jitterY = hash2(cloud.seed, i, 9) - 0.5;
-        const rx = base * (0.55 + hash2(cloud.seed, i, 5) * 0.6);
-        ctx.beginPath();
-        ctx.ellipse(p.x + jitter * base * 1.5, p.y + jitterY * base * 0.34, rx, rx * 0.36, 0, 0, Math.PI * 2);
-        ctx.fill();
+      const warm = palette.ambient < 0.58; // golden hour and dusk gild the tops
+      const tint = (r, g, b, alpha) =>
+        `rgba(${Math.round(lerp(r, palette.fog[0], fogT))},${Math.round(lerp(g, palette.fog[1], fogT))},${Math.round(lerp(b, palette.fog[2], fogT))},${alpha})`;
+      // Shadowed belly first, then the lit body, then bright crowns — three
+      // passes give each cloud a top, a middle and an underside.
+      const passes = [
+        { dy: 0.17, colour: tint(112, 122, 158, 0.5), shrink: 0.96 },
+        { dy: 0.05, colour: tint(warm ? 255 : 252, warm ? 226 : 250, warm ? 204 : 246, 0.78), shrink: 1 },
+        { dy: -0.13, colour: tint(255, warm ? 240 : 254, warm ? 214 : 250, 0.9), shrink: 0.72 },
+      ];
+      for (const pass of passes) {
+        ctx.fillStyle = pass.colour;
+        for (let i = 0; i < cloud.puffs; i += 1) {
+          const jitter = hash2(cloud.seed, i, 3) - 0.5;
+          const jitterY = hash2(cloud.seed, i, 9) - 0.5;
+          const rx = base * (0.55 + hash2(cloud.seed, i, 5) * 0.62) * pass.shrink;
+          ctx.beginPath();
+          ctx.ellipse(
+            p.x + jitter * base * 1.55,
+            p.y + jitterY * base * 0.32 + base * pass.dy,
+            rx,
+            rx * 0.38,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
       }
-      ctx.fillStyle = "rgba(120,130,160,0.18)";
+    }
+  }
+
+  // Cloud shadows drift over the ground, tying sky to terrain.
+  drawCloudShadows(time, wind) {
+    const ctx = this.ctx;
+    for (const cloud of CLOUDS) {
+      const x = cloud.x + ((time * wind * cloud.drift) % 1200) + cloud.y * 0.55;
+      const z = cloud.z + cloud.y * 0.3;
+      const ground = Math.max(terrainHeight(x, z), 0);
+      const p = this.project({ x, y: ground + 1.5, z });
+      if (!p || p.z > 6500) continue;
+      const rx = cloud.scale * 1.25 * p.scale;
+      if (rx < 8) continue;
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y + base * 0.16, base * 0.95, base * 0.22, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y, rx, rx * 0.34, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(24,44,40,0.16)";
       ctx.fill();
     }
   }
 
   drawTerrain(palette, focus) {
-    const step = 115;
-    const extent = 3450;
+    const step = 96;
+    const extent = 3840;
     const cells = Math.floor((extent * 2) / step);
     const originX = Math.round((focus.x - extent) / step) * step;
     const originZ = Math.round((focus.z - extent) / step) * step;
@@ -207,26 +287,47 @@ export class Renderer {
         const shade = palette.ambient + diffuse * (1 - palette.ambient);
         const base = biomeColour(ch, slope, cx, cz);
         const rgb = base.map((v) => clamp(Math.round(v * shade * 1.18), 0, 255));
-        tris.push({ projected, depth, fill: this.fogColour(rgb, depth, palette) });
+        // Hedgerow-dark edges on low worked land read as field boundaries.
+        const edge = ch < 110 && slope < 0.3 ? rgb.map((v) => Math.round(v * 0.78)) : rgb;
+        tris.push({
+          projected,
+          depth,
+          fill: this.fogColour(rgb, depth, palette),
+          edge: this.fogColour(edge, depth, palette),
+        });
       }
     }
     tris.sort((a, b) => b.depth - a.depth);
-    for (const tri of tris) this.polygon(tri.projected, tri.fill, tri.fill, 1.1);
+    for (const tri of tris) this.polygon(tri.projected, tri.fill, tri.edge, 1.1);
   }
 
   drawWater(palette, time) {
     const ctx = this.ctx;
-    // The Ember Sea: one vast sheet west of the coast, with sun glitter.
+    // The Ember Sea west of the coast, drawn as a grid of tiles so the
+    // sheet survives whichever way the camera is pointing, with a gentle
+    // checker of depth shading so the water has grain at altitude.
     const seaY = WORLD.seaLevel + 0.4;
-    const sea = [
-      { x: WORLD.coastX + 500, y: seaY, z: this.camera.z - 9000 },
-      { x: WORLD.coastX - 14000, y: seaY, z: this.camera.z - 9000 },
-      { x: WORLD.coastX - 14000, y: seaY, z: this.camera.z + 9000 },
-      { x: WORLD.coastX + 500, y: seaY, z: this.camera.z + 9000 },
-    ];
     ctx.save();
-    ctx.globalAlpha = 0.94;
-    this.worldPolygon(sea, palette.sea);
+    ctx.globalAlpha = 0.96;
+    const tile = 760;
+    const originX = Math.floor((WORLD.coastX - 6800) / tile) * tile;
+    const originZ = Math.floor((this.camera.z - 6800) / tile) * tile;
+    for (let gx = originX; gx < WORLD.coastX - 40; gx += tile) {
+      for (let gz = originZ; gz < this.camera.z + 6800; gz += tile) {
+        const checker = (Math.round(gx / tile) + Math.round(gz / tile)) % 2 === 0;
+        this.worldPolygon(
+          [
+            { x: gx, y: seaY, z: gz },
+            { x: gx + tile, y: seaY, z: gz },
+            { x: gx + tile, y: seaY, z: gz + tile },
+            { x: gx, y: seaY, z: gz + tile },
+          ],
+          checker ? palette.sea : palette.seaDeep ?? palette.sea,
+          checker ? palette.sea : palette.seaDeep ?? palette.sea,
+          1.2,
+        );
+      }
+    }
     ctx.restore();
     // Lake Ember disc.
     const lakePts = [];
@@ -242,14 +343,149 @@ export class Renderer {
     ctx.globalAlpha = 0.92;
     this.worldPolygon(lakePts, "#2b7fa3");
     ctx.restore();
-    // Glitter flecks on both waters.
-    ctx.fillStyle = "rgba(255,240,200,0.5)";
-    for (let i = 0; i < 46; i += 1) {
-      const gx = WORLD.coastX - 200 - hash2(i, 4, 2) * 5200;
-      const gz = this.camera.z - 4200 + hash2(i, 8, 2) * 8400 + Math.sin(time * 0.7 + i) * 30;
-      const p = this.project({ x: gx, y: seaY + 0.6, z: gz });
-      if (p && p.z < 7000) ctx.fillRect(p.x, p.y, Math.max(1.5, 26 * p.scale), 1.6);
+    // Wave bands rolling in toward the beach.
+    ctx.strokeStyle = "rgba(220,242,248,0.28)";
+    for (let band = 0; band < 7; band += 1) {
+      const bx = WORLD.coastX - 130 - band * 210 - ((time * 26 + band * 60) % 210);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      let started = false;
+      for (let z = this.camera.z - 5200; z <= this.camera.z + 5200; z += 420) {
+        const p = this.project({ x: bx + Math.sin(z * 0.0016 + band) * 90, y: seaY + 0.5, z });
+        if (!p) continue;
+        if (!started) {
+          ctx.moveTo(p.x, p.y);
+          started = true;
+        } else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
     }
+    // Foam where the sea meets the sand, following the heightfield contour.
+    ctx.strokeStyle = "rgba(255,252,240,0.85)";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    let foamStarted = false;
+    for (let z = this.camera.z - 5600; z <= this.camera.z + 5600; z += 160) {
+      let fx = WORLD.coastX;
+      for (let x = WORLD.coastX + 500; x > WORLD.coastX - 1100; x -= 80) {
+        if (terrainHeight(x, z) < 1.6) {
+          fx = x;
+          break;
+        }
+      }
+      const p = this.project({ x: fx, y: seaY + 0.7, z });
+      if (!p) continue;
+      if (!foamStarted) {
+        ctx.moveTo(p.x, p.y);
+        foamStarted = true;
+      } else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+    // Sun glitter: a bright path under the sun, flecks elsewhere.
+    for (let i = 0; i < 130; i += 1) {
+      const lane = hash2(i, 4, 2);
+      const gx = WORLD.coastX - 160 - lane * lane * 5600;
+      const gz = this.camera.z - 4600 + hash2(i, 8, 2) * 9200 + Math.sin(time * 0.9 + i * 2.7) * 36;
+      const p = this.project({ x: gx, y: seaY + 0.6, z: gz });
+      if (!p || p.z > 7500) continue;
+      const sparkle = 0.35 + 0.65 * Math.abs(Math.sin(time * 2.4 + i * 3.1));
+      ctx.fillStyle = `rgba(255,240,200,${0.55 * sparkle})`;
+      ctx.fillRect(p.x, p.y, Math.max(1.5, 30 * p.scale), 1.7);
+    }
+    // Lake glitter to match.
+    ctx.fillStyle = "rgba(255,244,210,0.45)";
+    for (let i = 0; i < 26; i += 1) {
+      const a = hash2(i, 12, 4) * Math.PI * 2;
+      const r = Math.sqrt(hash2(i, 13, 4)) * WORLD.lake.radius * 0.85;
+      const p = this.project({
+        x: WORLD.lake.x + Math.cos(a) * r,
+        y: WORLD.lake.level + 0.5,
+        z: WORLD.lake.z + Math.sin(a) * r,
+      });
+      if (p && p.z < 7000) ctx.fillRect(p.x, p.y, Math.max(1.4, 22 * p.scale), 1.5);
+    }
+  }
+
+  // A ribbon along a ground polyline: roads, the river, taxiway paint.
+  drawGroundRibbon(points, width, colour, lift = 1.1) {
+    const ctx = this.ctx;
+    const left = [];
+    const right = [];
+    for (let i = 0; i < points.length; i += 1) {
+      const a = points[Math.max(0, i - 1)];
+      const b = points[Math.min(points.length - 1, i + 1)];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const px = (-dz / len) * (width / 2);
+      const pz = (dx / len) * (width / 2);
+      const y = Math.max(terrainHeight(points[i].x, points[i].z), 0) + lift;
+      left.push(this.project({ x: points[i].x + px, y, z: points[i].z + pz }));
+      right.push(this.project({ x: points[i].x - px, y, z: points[i].z - pz }));
+    }
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < points.length; i += 1) {
+      if (!left[i] || !right[i]) continue;
+      if (!started) {
+        ctx.moveTo(left[i].x, left[i].y);
+        started = true;
+      } else ctx.lineTo(left[i].x, left[i].y);
+    }
+    for (let i = points.length - 1; i >= 0; i -= 1) {
+      if (!left[i] || !right[i]) continue;
+      ctx.lineTo(right[i].x, right[i].y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = colour;
+    ctx.fill();
+  }
+
+  drawRoadsRiverAndBridge(palette, dusk) {
+    // The river first, sunk into its valley, then the coast road over it.
+    this.drawGroundRibbon(RIVER, 40, palette.ambient < 0.4 ? "#16324a" : "#2e7496", 0.7);
+    this.drawGroundRibbon(RIVER, 22, palette.ambient < 0.4 ? "#1d425f" : "#3d8cae", 0.9);
+    this.drawGroundRibbon(COAST_ROAD, 17, "#4a4d52", 1.2);
+    // Centreline dashes and, after dark, a string of road lamps.
+    const ctx = this.ctx;
+    for (let i = 0; i < COAST_ROAD.length - 1; i += 1) {
+      const a = COAST_ROAD[i];
+      const b = COAST_ROAD[i + 1];
+      const steps = Math.floor(Math.hypot(b.x - a.x, b.z - a.z) / 90);
+      for (let s = 0; s < steps; s += 1) {
+        const t = (s + 0.5) / steps;
+        const x = a.x + (b.x - a.x) * t;
+        const z = a.z + (b.z - a.z) * t;
+        const y = Math.max(terrainHeight(x, z), 0);
+        const p = this.project({ x, y: y + 1.6, z });
+        if (!p || p.z > 6000) continue;
+        if (s % 2 === 0) {
+          ctx.fillStyle = "rgba(244,240,226,0.85)";
+          ctx.fillRect(p.x - 1.4 * p.scale, p.y, Math.max(1.2, 2.8 * p.scale), Math.max(1, 1.4 * p.scale));
+        }
+        if (dusk && s % 3 === 0) {
+          const lamp = this.project({ x: x + 11, y: y + 9, z });
+          if (lamp) {
+            ctx.beginPath();
+            ctx.arc(lamp.x, lamp.y, clamp(2.2 * lamp.scale, 1, 4.5), 0, Math.PI * 2);
+            ctx.fillStyle = "#ffd98a";
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(lamp.x, lamp.y, clamp(7 * lamp.scale, 2.5, 13), 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(255,214,140,0.18)";
+            ctx.fill();
+          }
+        }
+      }
+    }
+    // A little stone bridge where the road crosses the river's lower reach.
+    const bridge = { x: -620, z: 980 };
+    const by = Math.max(terrainHeight(bridge.x, bridge.z), 0);
+    this.drawBox(
+      { x: bridge.x, z: bridge.z, y: by - 2, w: 90, d: 20, height: 7, rot: 0.72, tone: 0.3 },
+      palette,
+      dusk,
+    );
   }
 
   drawRunway(time, dusk) {
@@ -349,12 +585,51 @@ export class Renderer {
     });
     const hw = w / 2;
     const hd = d / 2;
-    const walls = building.barn
-      ? [168, 74, 52]
-      : building.silo
-        ? [196, 198, 200]
-        : [196 + tone * 40, 178 + tone * 30, 156 + tone * 26];
-    const roof = building.barn ? [96, 58, 48] : [112 + tone * 30, 84 + tone * 22, 70];
+    const containerColours = [
+      [181, 63, 22],
+      [20, 102, 107],
+      [217, 138, 31],
+      [60, 90, 120],
+      [122, 74, 142],
+      [81, 160, 107],
+    ];
+    const walls = building.container
+      ? containerColours[Math.floor(tone * containerColours.length) % containerColours.length]
+      : building.barn
+        ? [168, 74, 52]
+        : building.silo
+          ? [196, 198, 200]
+          : tone > 0.78
+            ? [214, 196, 178]
+            : tone > 0.55
+              ? [198, 160, 138]
+              : tone > 0.3
+                ? [186, 176, 160]
+                : [172, 150, 140];
+    const roofTones = [
+      [150, 74, 52],
+      [96, 104, 116],
+      [122, 84, 62],
+      [74, 96, 92],
+      [168, 110, 70],
+    ];
+    const roof = building.barn
+      ? [96, 58, 48]
+      : building.container
+        ? walls.map((v) => Math.round(v * 0.82))
+        : roofTones[Math.floor((building.roofTone ?? tone) * roofTones.length) % roofTones.length];
+    // A soft shadow thrown away from the sun grounds every building.
+    if (!building.container) {
+      const sx = -palette.sunDir.x * height * 0.9;
+      const sz = -palette.sunDir.z * height * 0.9;
+      const shadowPts = [
+        corner(-hw, 0.4, -hd),
+        corner(hw, 0.4, -hd),
+        corner(hw + sx, 0.4, hd + sz),
+        corner(-hw + sx, 0.4, hd + sz),
+      ].map((p) => this.project(p));
+      if (shadowPts.every(Boolean)) this.polygon(shadowPts, "rgba(20,36,32,0.20)");
+    }
     const faces = [
       { pts: [corner(-hw, 0, -hd), corner(hw, 0, -hd), corner(hw, height, -hd), corner(-hw, height, -hd)], shade: 0.82 },
       { pts: [corner(hw, 0, -hd), corner(hw, 0, hd), corner(hw, height, hd), corner(hw, height, -hd)], shade: 0.62 },
@@ -376,17 +651,375 @@ export class Renderer {
       const rgb = base.map((v) => clamp(Math.round(v * face.shade * (palette.ambient + 0.45)), 0, 255));
       this.polygon(face.projected, this.fogColour(rgb, face.depth, palette));
     }
-    if (dusk && drawn.length) {
-      // Lit windows: a warm sprinkle on the town at last light.
+    // A gabled roof for the houses: two slabs meeting at a ridge.
+    if (building.roof === "gable" && drawn.length) {
+      const ridge = height + Math.min(w, d) * 0.34;
+      const slabs = [
+        [corner(-hw, height, -hd), corner(hw, height, -hd), corner(hw, ridge, 0), corner(-hw, ridge, 0)],
+        [corner(hw, height, hd), corner(-hw, height, hd), corner(-hw, ridge, 0), corner(hw, ridge, 0)],
+        [corner(-hw, height, hd), corner(-hw, height, -hd), corner(-hw, ridge, 0)],
+        [corner(hw, height, -hd), corner(hw, height, hd), corner(hw, ridge, 0)],
+      ];
+      slabs.forEach((slab, i) => {
+        const pts = slab.map((p) => this.project(p));
+        if (pts.some((p) => !p)) return;
+        const depth = pts.reduce((s, p) => s + p.z, 0) / pts.length;
+        const shade = [0.86, 1.05, 0.95, 0.95][i];
+        const rgb = roof.map((v) => clamp(Math.round(v * shade * (palette.ambient + 0.5)), 0, 255));
+        this.polygon(pts, this.fogColour(rgb, depth, palette));
+      });
+    }
+    // Windows on the two broad faces: dark glass by day, warm lamps by night.
+    if (!building.container && !building.silo && drawn.length) {
       const centre = this.project({ x, y: y + height * 0.55, z });
-      if (centre && centre.z < 3200) {
-        this.ctx.fillStyle = "rgba(255,196,96,0.9)";
-        const n = 3 + Math.floor(tone * 5);
-        for (let i = 0; i < n; i += 1) {
-          const wx = centre.x + (hash2(Math.round(x), i, 4) - 0.5) * w * centre.scale * 0.8;
-          const wy = centre.y + (hash2(Math.round(z), i, 6) - 0.5) * height * centre.scale * 0.7;
-          this.ctx.fillRect(wx, wy, Math.max(1.4, 2.4 * centre.scale), Math.max(1.4, 3 * centre.scale));
+      if (centre && centre.z < 3400 && height > 11) {
+        const cols = clamp(Math.floor(w / 11), 2, 6);
+        const rows = clamp(Math.floor(height / 11), 1, 7);
+        for (let c = 0; c < cols; c += 1) {
+          for (let r = 0; r < rows; r += 1) {
+            const lit = hash2(Math.round(x) + c * 7, Math.round(z) + r * 13, 4) > (dusk ? 0.42 : 0.9);
+            if (!dusk && hash2(Math.round(x) + c, Math.round(z) + r, 8) > 0.82) continue;
+            const wx = centre.x + ((c + 0.5) / cols - 0.5) * w * centre.scale * 0.82;
+            const wy = centre.y + ((r + 0.5) / rows - 0.5) * height * centre.scale * 0.78;
+            const ww = Math.max(1.3, 3.1 * centre.scale);
+            const wh = Math.max(1.6, 4.2 * centre.scale);
+            this.ctx.fillStyle = lit ? "rgba(255,200,100,0.95)" : "rgba(38,58,78,0.82)";
+            this.ctx.fillRect(wx - ww / 2, wy - wh / 2, ww, wh);
+            if (lit && dusk) {
+              this.ctx.fillStyle = "rgba(255,190,90,0.22)";
+              this.ctx.fillRect(wx - ww, wy - wh, ww * 2, wh * 2);
+            }
+          }
         }
+      }
+    }
+  }
+
+  // Port Sable's working harbour: quay, gantry cranes, and the striped
+  // lighthouse on the mole sweeping its beam across the water after dark.
+  drawHarbourAndLighthouse(palette, dusk) {
+    const ctx = this.ctx;
+    const quay = HARBOUR.quay;
+    this.drawBox(
+      { x: quay.x, z: quay.z, y: 2, w: quay.w, d: quay.d, height: 7, rot: quay.rot, tone: 0.2, container: true },
+      palette,
+      dusk,
+    );
+    for (const crane of HARBOUR.cranes) {
+      const baseY = 9;
+      const top = this.project({ x: crane.x, y: baseY + 52, z: crane.z });
+      const footA = this.project({ x: crane.x - 16, y: baseY, z: crane.z - 10 });
+      const footB = this.project({ x: crane.x + 16, y: baseY, z: crane.z + 10 });
+      const jibEnd = this.project({ x: crane.x - 58, y: baseY + 46, z: crane.z - 34 });
+      const hook = this.project({ x: crane.x - 52, y: baseY + 18, z: crane.z - 30 });
+      if (!top || !footA || !footB || !jibEnd || top.z > 6500) continue;
+      ctx.strokeStyle = "#c8552a";
+      ctx.lineWidth = clamp(2.6 * top.scale, 1.6, 7);
+      ctx.beginPath();
+      ctx.moveTo(footA.x, footA.y);
+      ctx.lineTo(top.x, top.y);
+      ctx.lineTo(footB.x, footB.y);
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(jibEnd.x, jibEnd.y);
+      ctx.stroke();
+      if (hook) {
+        ctx.strokeStyle = "rgba(30,34,40,0.8)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(jibEnd.x, jibEnd.y);
+        ctx.lineTo(hook.x, hook.y);
+        ctx.stroke();
+        ctx.fillStyle = "#14666b";
+        const s = clamp(9 * hook.scale, 2.5, 20);
+        ctx.fillRect(hook.x - s / 2, hook.y, s, s * 0.55);
+      }
+    }
+    // The lighthouse: red and white bands, gallery, lamp room, sweeping beam.
+    const lx = LIGHTHOUSE.x;
+    const lz = LIGHTHOUSE.z;
+    const baseY = Math.max(terrainHeight(lx, lz), 2);
+    const bands = ["#e8e4d8", "#c23b22", "#e8e4d8", "#c23b22", "#e8e4d8"];
+    bands.forEach((colour, i) => {
+      const y0 = baseY + i * 11;
+      const wBottom = 17 - i * 1.6;
+      const wTop = 17 - (i + 1) * 1.6;
+      const pts = [
+        this.project({ x: lx - wBottom / 2, y: y0, z: lz }),
+        this.project({ x: lx + wBottom / 2, y: y0, z: lz }),
+        this.project({ x: lx + wTop / 2, y: y0 + 11, z: lz }),
+        this.project({ x: lx - wTop / 2, y: y0 + 11, z: lz }),
+      ];
+      if (pts.some((p) => !p)) return;
+      this.polygon(pts, colour);
+    });
+    const lampY = baseY + 58;
+    const lamp = this.project({ x: lx, y: lampY, z: lz });
+    if (lamp && lamp.z < 9000) {
+      ctx.fillStyle = "#232a33";
+      const s = clamp(10 * lamp.scale, 3, 26);
+      ctx.fillRect(lamp.x - s / 2, lamp.y - s * 0.7, s, s * 0.8);
+      ctx.beginPath();
+      ctx.arc(lamp.x, lamp.y - s * 0.32, Math.max(2, s * 0.22), 0, Math.PI * 2);
+      ctx.fillStyle = "#ffe9a8";
+      ctx.fill();
+      if (dusk) {
+        // The beam sweeps the harbour and the sea in turn.
+        const sweep = performance.now() / 2600;
+        for (const dir of [0, Math.PI]) {
+          const a = sweep + dir;
+          const end = this.project({
+            x: lx + Math.sin(a) * 1500,
+            y: lampY - 26,
+            z: lz - Math.cos(a) * 1500,
+          });
+          if (!end) continue;
+          const grad = ctx.createLinearGradient(lamp.x, lamp.y, end.x, end.y);
+          grad.addColorStop(0, "rgba(255,233,168,0.5)");
+          grad.addColorStop(1, "rgba(255,233,168,0)");
+          ctx.fillStyle = grad;
+          const spread = clamp(46 * end.scale, 6, 90);
+          ctx.beginPath();
+          ctx.moveTo(lamp.x, lamp.y - s * 0.32);
+          ctx.lineTo(end.x, end.y - spread);
+          ctx.lineTo(end.x, end.y + spread);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(lamp.x, lamp.y - s * 0.32, s * 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,233,168,0.2)";
+        ctx.fill();
+      }
+    }
+  }
+
+  // Landmarks that make the town read as a place: church spire, water tower.
+  drawChurchAndWaterTower(palette, dusk) {
+    const ctx = this.ctx;
+    const church = { x: WORLD.town.x + 60, z: WORLD.town.z - 40 };
+    const cy = terrainHeight(church.x, church.z);
+    this.drawBox(
+      { x: church.x, z: church.z, y: cy, w: 30, d: 52, height: 24, rot: 0.3, tone: 0.85, roof: "gable", roofTone: 0.3 },
+      palette,
+      dusk,
+    );
+    this.drawBox(
+      { x: church.x - 8, z: church.z - 30, y: cy, w: 17, d: 17, height: 52, rot: 0.3, tone: 0.8 },
+      palette,
+      dusk,
+    );
+    const spireBase = this.project({ x: church.x - 8, y: cy + 52, z: church.z - 30 });
+    const spireTop = this.project({ x: church.x - 8, y: cy + 86, z: church.z - 30 });
+    if (spireBase && spireTop && spireBase.z < 6500) {
+      const half = clamp(11 * spireBase.scale, 2, 30);
+      ctx.beginPath();
+      ctx.moveTo(spireBase.x - half, spireBase.y);
+      ctx.lineTo(spireTop.x, spireTop.y);
+      ctx.lineTo(spireBase.x + half, spireBase.y);
+      ctx.closePath();
+      ctx.fillStyle = "#3f5a66";
+      ctx.fill();
+      ctx.strokeStyle = "#ffd98a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(spireTop.x, spireTop.y - 9);
+      ctx.lineTo(spireTop.x, spireTop.y + 2);
+      ctx.moveTo(spireTop.x - 4, spireTop.y - 5);
+      ctx.lineTo(spireTop.x + 4, spireTop.y - 5);
+      ctx.stroke();
+    }
+    const tower = { x: 320, z: 640 };
+    const ty = terrainHeight(tower.x, tower.z);
+    for (const [dx, dz] of [[-11, -11], [11, -11], [-11, 11], [11, 11]]) {
+      const foot = this.project({ x: tower.x + dx, y: ty, z: tower.z + dz });
+      const top = this.project({ x: tower.x + dx * 0.55, y: ty + 42, z: tower.z + dz * 0.55 });
+      if (!foot || !top) continue;
+      ctx.strokeStyle = "#5d6166";
+      ctx.lineWidth = clamp(1.8 * foot.scale, 1.2, 5);
+      ctx.beginPath();
+      ctx.moveTo(foot.x, foot.y);
+      ctx.lineTo(top.x, top.y);
+      ctx.stroke();
+    }
+    const tank = this.project({ x: tower.x, y: ty + 54, z: tower.z });
+    if (tank && tank.z < 6500) {
+      const rx = clamp(19 * tank.scale, 3, 52);
+      ctx.beginPath();
+      ctx.ellipse(tank.x, tank.y, rx, rx * 0.72, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#b9c4c9";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(tank.x, tank.y - rx * 0.55, rx * 0.94, rx * 0.3, 0, Math.PI, 0);
+      ctx.fillStyle = "#8fa0a8";
+      ctx.fill();
+      ctx.fillStyle = "#14666b";
+      ctx.font = `800 ${clamp(9 * tank.scale, 5, 24)}px system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText("EMBER", tank.x, tank.y + 3);
+    }
+  }
+
+  // Wind turbines turning on the ridge, boats in the harbour, balloons over
+  // the valley and cars on the coast road — the coast going about its day.
+  drawTurbines(time) {
+    const ctx = this.ctx;
+    for (const turbine of TURBINES) {
+      const base = this.project({ x: turbine.x, y: turbine.y, z: turbine.z });
+      const hub = this.project({ x: turbine.x, y: turbine.y + 74, z: turbine.z });
+      if (!base || !hub || base.z > 8000) continue;
+      ctx.strokeStyle = "#e8ecec";
+      ctx.lineWidth = clamp(2.4 * base.scale, 1.4, 6);
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(hub.x, hub.y);
+      ctx.stroke();
+      const blade = clamp(34 * hub.scale, 4, 92);
+      ctx.lineWidth = clamp(1.7 * hub.scale, 1.1, 4.5);
+      for (let i = 0; i < 3; i += 1) {
+        const a = time * 1.15 + turbine.phase + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.moveTo(hub.x, hub.y);
+        ctx.lineTo(hub.x + Math.cos(a) * blade, hub.y + Math.sin(a) * blade);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(hub.x, hub.y, Math.max(1.8, 2.6 * hub.scale), 0, Math.PI * 2);
+      ctx.fillStyle = "#f4f6f6";
+      ctx.fill();
+    }
+  }
+
+  drawBoats(boats, time) {
+    const ctx = this.ctx;
+    const sorted = [...boats].sort((a, b) => {
+      const pa = this.project(a);
+      const pb = this.project(b);
+      return (pb?.z ?? 0) - (pa?.z ?? 0);
+    });
+    for (const boat of sorted) {
+      const p = this.project(boat);
+      if (!p || p.z > 8500) continue;
+      const s = boat.scale * p.scale;
+      const hullW = clamp(30 * s, 3, 110);
+      const hullH = clamp(7 * s, 1.6, 24);
+      // Wake trailing behind.
+      ctx.beginPath();
+      ctx.moveTo(p.x - hullW * 0.4, p.y + hullH * 0.7);
+      ctx.lineTo(p.x - hullW * 2.4, p.y + hullH * 1.5);
+      ctx.lineTo(p.x - hullW * 0.4, p.y + hullH * 1.15);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(240,250,252,0.4)";
+      ctx.fill();
+      // Hull with a raised bow.
+      ctx.beginPath();
+      ctx.moveTo(p.x - hullW / 2, p.y);
+      ctx.lineTo(p.x + hullW / 2, p.y - hullH * 0.55);
+      ctx.lineTo(p.x + hullW * 0.36, p.y + hullH * 0.75);
+      ctx.lineTo(p.x - hullW * 0.38, p.y + hullH * 0.75);
+      ctx.closePath();
+      ctx.fillStyle = boat.hull;
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.fillRect(p.x - hullW * 0.3, p.y - hullH * 1.15, hullW * 0.34, hullH * 0.85);
+      if (boat.sail) {
+        const mastH = clamp(38 * s, 5, 130);
+        ctx.strokeStyle = "#5d4a34";
+        ctx.lineWidth = clamp(1.6 * s, 1, 4);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - hullH * 0.4);
+        ctx.lineTo(p.x, p.y - mastH);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - mastH);
+        ctx.lineTo(p.x, p.y - hullH * 0.6);
+        ctx.lineTo(p.x + hullW * 0.52, p.y - hullH * 0.6);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(253,248,236,0.96)";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - mastH * 0.92);
+        ctx.lineTo(p.x, p.y - hullH * 0.6);
+        ctx.lineTo(p.x - hullW * 0.4, p.y - hullH * 0.6);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(232,93,38,0.92)";
+        ctx.fill();
+      } else {
+        const mastH = clamp(20 * s, 3, 66);
+        ctx.strokeStyle = "#3c4046";
+        ctx.lineWidth = clamp(1.5 * s, 1, 4);
+        ctx.beginPath();
+        ctx.moveTo(p.x + hullW * 0.18, p.y - hullH);
+        ctx.lineTo(p.x + hullW * 0.18, p.y - mastH);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(p.x + hullW * 0.18, p.y - mastH, Math.max(1.4, 1.8 * s), 0, Math.PI * 2);
+        ctx.fillStyle = Math.sin(time * 3 + boat.x) > 0 ? "#ffd98a" : "#ff8a5c";
+        ctx.fill();
+      }
+    }
+  }
+
+  drawBalloons(balloons) {
+    const ctx = this.ctx;
+    for (const balloon of balloons) {
+      const p = this.project(balloon);
+      if (!p || p.z > 9000) continue;
+      const r = clamp(26 * p.scale, 4, 96);
+      // Striped envelope, clipped to the balloon's round silhouette.
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, r * 0.86, r, 0, 0, Math.PI * 2);
+      ctx.clip();
+      const stripeW = (r * 1.72) / 5;
+      for (let i = 0; i < 5; i += 1) {
+        ctx.fillStyle = balloon.stripes[i % balloon.stripes.length];
+        ctx.fillRect(p.x - r * 0.86 + i * stripeW, p.y - r, stripeW + 1, r * 2);
+      }
+      const shade = ctx.createLinearGradient(p.x - r, 0, p.x + r, 0);
+      shade.addColorStop(0, "rgba(20,30,60,0.34)");
+      shade.addColorStop(0.45, "rgba(255,255,255,0.16)");
+      shade.addColorStop(1, "rgba(20,30,60,0.3)");
+      ctx.fillStyle = shade;
+      ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2);
+      ctx.restore();
+      ctx.strokeStyle = "rgba(60,44,30,0.75)";
+      ctx.lineWidth = Math.max(1, r * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(p.x - r * 0.42, p.y + r * 0.82);
+      ctx.lineTo(p.x - r * 0.2, p.y + r * 1.42);
+      ctx.moveTo(p.x + r * 0.42, p.y + r * 0.82);
+      ctx.lineTo(p.x + r * 0.2, p.y + r * 1.42);
+      ctx.stroke();
+      ctx.fillStyle = "#8a5a34";
+      ctx.fillRect(p.x - r * 0.24, p.y + r * 1.42, r * 0.48, r * 0.34);
+    }
+  }
+
+  drawCars(cars, dusk) {
+    const ctx = this.ctx;
+    for (const car of cars) {
+      const y = Math.max(terrainHeight(car.x, car.z), 0);
+      const p = this.project({ x: car.x, y: y + 2.2, z: car.z });
+      if (!p || p.z > 5500) continue;
+      const w = clamp(7.5 * p.scale, 2, 26);
+      const h = w * 0.42;
+      ctx.fillStyle = car.colour;
+      ctx.beginPath();
+      ctx.roundRect(p.x - w / 2, p.y - h, w, h, h * 0.3);
+      ctx.fill();
+      ctx.fillStyle = "rgba(30,48,66,0.9)";
+      ctx.beginPath();
+      ctx.roundRect(p.x - w * 0.3, p.y - h * 1.55, w * 0.6, h * 0.62, h * 0.28);
+      ctx.fill();
+      if (dusk) {
+        ctx.beginPath();
+        ctx.arc(p.x + w * 0.5, p.y - h * 0.45, Math.max(1.2, w * 0.09), 0, Math.PI * 2);
+        ctx.fillStyle = "#ffe9a8";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(p.x + w * 0.95, p.y - h * 0.3, w * 0.55, h * 0.4, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(255,233,168,0.2)";
+        ctx.fill();
       }
     }
   }
@@ -399,11 +1032,13 @@ export class Renderer {
       { x: 152, z: 238, y: AIRFIELD.elevation, w: 64, d: 46, height: 18, rot: 0, tone: 0.7 },
       { x: 108, z: 430, y: AIRFIELD.elevation, w: 17, d: 17, height: 38, rot: 0, tone: 0.9 },
     ];
-    const buildings = [...BUILDINGS, ...FARM_BUILDINGS, ...hangars]
+    const buildings = [...BUILDINGS, ...FARM_BUILDINGS, ...hangars, ...HARBOUR.containers]
       .map((b) => ({ b, d: Math.hypot(b.x - focus.x, b.z - focus.z) }))
-      .filter((entry) => entry.d < 5600)
+      .filter((entry) => entry.d < 6000)
       .sort((a, b) => b.d - a.d);
     for (const { b } of buildings) this.drawBox(b, palette, dusk);
+    this.drawHarbourAndLighthouse(palette, dusk);
+    this.drawChurchAndWaterTower(palette, dusk);
     // Tower cab glass.
     const cab = this.project({ x: 108, y: AIRFIELD.elevation + 40, z: 430 });
     if (cab && cab.z < 4000) {
@@ -430,36 +1065,70 @@ export class Renderer {
       ctx.fillStyle = "rgba(255,110,70,0.14)";
       ctx.fill();
     }
-    // Pine trees as layered cones, far ones first.
+    // Trees far ones first: pines as layered cones on the high ground,
+    // round oaks in the valley, a few turned amber for the season.
     const trees = TREES.map((tree) => ({ tree, d: Math.hypot(tree.x - focus.x, tree.z - focus.z) }))
-      .filter((entry) => entry.d < 3400)
+      .filter((entry) => entry.d < 3800)
       .sort((a, b) => b.d - a.d);
     for (const { tree } of trees) {
+      const height = (tree.kind === "pine" ? 18 : 13.5) * tree.scale;
       const base = this.project({ x: tree.x, y: tree.y, z: tree.z });
-      const top = this.project({ x: tree.x, y: tree.y + 17 * tree.scale, z: tree.z });
+      const top = this.project({ x: tree.x, y: tree.y + height, z: tree.z });
       if (!base || !top) continue;
-      const half = Math.max(1.2, 6.4 * tree.scale * base.scale);
-      const green = tree.hue > 0.7 ? "#3f7a3c" : tree.hue > 0.35 ? "#2e6338" : "#27543a";
-      ctx.fillStyle = this.fogColour([70, 52, 38], base.z, palette);
-      ctx.fillRect(base.x - half * 0.12, top.y + (base.y - top.y) * 0.78, half * 0.24, (base.y - top.y) * 0.22);
-      ctx.fillStyle = this.fogColour(
-        green === "#3f7a3c" ? [63, 122, 60] : green === "#2e6338" ? [46, 99, 56] : [39, 84, 58],
-        base.z,
-        palette,
+      const half = Math.max(1.2, 6.6 * tree.scale * base.scale);
+      // Ground shadow first, thrown away from the sun.
+      ctx.beginPath();
+      ctx.ellipse(
+        base.x - palette.sunDir.x * half * 1.5,
+        base.y + half * 0.12,
+        half * 1.25,
+        half * 0.34,
+        0,
+        0,
+        Math.PI * 2,
       );
-      ctx.beginPath();
-      ctx.moveTo(top.x, top.y);
-      ctx.lineTo(base.x + half, base.y);
-      ctx.lineTo(base.x - half, base.y);
-      ctx.closePath();
+      ctx.fillStyle = "rgba(20,40,30,0.22)";
       ctx.fill();
-      const midY = top.y + (base.y - top.y) * 0.45;
-      ctx.beginPath();
-      ctx.moveTo(top.x, top.y + (base.y - top.y) * 0.22);
-      ctx.lineTo(base.x + half * 0.72, midY + (base.y - top.y) * 0.3);
-      ctx.lineTo(base.x - half * 0.72, midY + (base.y - top.y) * 0.3);
-      ctx.closePath();
-      ctx.fill();
+      ctx.fillStyle = this.fogColour([70, 52, 38], base.z, palette);
+      ctx.fillRect(base.x - half * 0.11, top.y + (base.y - top.y) * 0.74, half * 0.22, (base.y - top.y) * 0.26);
+      if (tree.kind === "pine") {
+        const greens = [[63, 122, 60], [46, 99, 56], [36, 80, 54]];
+        const rgb = greens[tree.hue > 0.7 ? 0 : tree.hue > 0.35 ? 1 : 2];
+        for (const [lift, spread] of [[0, 1], [0.3, 0.74], [0.58, 0.46]]) {
+          const tierTopY = top.y + (base.y - top.y) * lift;
+          const tierBaseY = top.y + (base.y - top.y) * (lift + 0.52);
+          ctx.fillStyle = this.fogColour(
+            rgb.map((v) => Math.round(v * (0.86 + lift * 0.4))),
+            base.z,
+            palette,
+          );
+          ctx.beginPath();
+          ctx.moveTo(top.x, tierTopY);
+          ctx.lineTo(base.x + half * spread, tierBaseY);
+          ctx.lineTo(base.x - half * spread, tierBaseY);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else {
+        const canopy =
+          tree.kind === "amber"
+            ? [[196, 120, 44], [222, 152, 58], [168, 92, 36]]
+            : [[74, 138, 66], [96, 158, 74], [56, 116, 58]];
+        const cy = top.y + (base.y - top.y) * 0.42;
+        const r = half * 1.12;
+        canopy.forEach((rgb, i) => {
+          ctx.beginPath();
+          ctx.arc(
+            base.x + (i - 1) * r * 0.44,
+            cy + (i === 1 ? -r * 0.3 : r * 0.08),
+            r * (i === 1 ? 0.78 : 0.62),
+            0,
+            Math.PI * 2,
+          );
+          ctx.fillStyle = this.fogColour(rgb, base.z, palette);
+          ctx.fill();
+        });
+      }
     }
   }
 
@@ -602,6 +1271,30 @@ export class Renderer {
     }
   }
 
+  // Wingtip contrails and airshow smoke: ribbons of past positions,
+  // fading and widening behind the aircraft that laid them.
+  drawTrails(trails) {
+    const ctx = this.ctx;
+    for (const trail of trails) {
+      if (trail.points.length < 2) continue;
+      for (let i = 1; i < trail.points.length; i += 1) {
+        const a = this.project(trail.points[i - 1]);
+        const b = this.project(trail.points[i]);
+        if (!a || !b) continue;
+        const age = i / trail.points.length;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.strokeStyle = trail.colour;
+        ctx.globalAlpha = age * trail.alpha;
+        ctx.lineWidth = clamp((0.3 + (1 - age) * 1.5) * b.scale, 1, 8);
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
   drawAircraft(plane, time) {
     const ctx = this.ctx;
     const basis = basisFrom(plane.heading, plane.pitch, plane.roll);
@@ -621,10 +1314,11 @@ export class Renderer {
       if (pts.some((p) => !p)) return;
       this.polygon(pts, fill);
     };
-    const cream = "#f3ead8";
-    const creamShade = "#d8cbb2";
-    const ember = "#e85d26";
-    const emberDark = "#b53f16";
+    const paint = plane.paint ?? {};
+    const cream = paint.body ?? "#f3ead8";
+    const creamShade = paint.shade ?? "#d8cbb2";
+    const ember = paint.accent ?? "#e85d26";
+    const emberDark = paint.accentDark ?? "#b53f16";
     const teal = "#14666b";
 
     // Cowling, spinner and the blurred prop disc.
@@ -783,7 +1477,7 @@ export class Renderer {
       ctx.font = `800 ${clamp(0.62 * reg.scale, 6, 22)}px system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.fillStyle = "#fff7e8";
-      ctx.fillText("K-9", 0, 0);
+      ctx.fillText(plane.callsign ? plane.callsign.replace("EMBER ", "E-") : "K-9", 0, 0);
       ctx.restore();
     }
   }

@@ -120,6 +120,30 @@ export class SoundDeck {
     [523, 659, 784, 1047].forEach((freq, i) => this.tone(freq, 0.55, "triangle", 0.13, i * 0.13));
   }
 
+  // A burst of tower radio: squelch click, two muffled syllables, click.
+  radioSquawk() {
+    this.tone(1900, 0.05, "square", 0.03);
+    this.tone(620, 0.11, "sine", 0.05, 0.07, 480);
+    this.tone(540, 0.13, "sine", 0.045, 0.2, 700);
+    this.tone(1900, 0.05, "square", 0.03, 0.38);
+  }
+
+  stallHorn() {
+    this.tone(392, 0.34, "sawtooth", 0.06);
+    this.tone(392, 0.34, "sawtooth", 0.06, 0.42);
+  }
+
+  gearClunk(down) {
+    this.tone(down ? 118 : 96, 0.22, "sine", 0.2, 0, 52);
+    this.tone(880, 0.12, "triangle", 0.06, 0.16);
+    if (down) this.tone(1175, 0.16, "triangle", 0.06, 0.3);
+  }
+
+  harbourBell() {
+    this.tone(1568, 0.7, "sine", 0.05);
+    this.tone(2093, 0.5, "sine", 0.03, 0.02);
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     if (this.master) this.master.gain.value = this.muted ? 0 : 0.85;

@@ -71,37 +71,104 @@ function scatter(seed, count, place) {
   return out;
 }
 
-export const TREES = scatter(101, 900, (rng) => {
+export const TREES = scatter(101, 1750, (rng) => {
   const x = -2400 + rng() * 6800;
   const z = -4600 + rng() * 8200;
   const h = terrainHeight(x, z);
-  if (h < 16 || h > 330) return null;
+  if (h < 15 || h > 340) return null;
   if (isOnRunway(x, z, 120)) return null;
-  if (distance2D(x, z, WORLD.town.x, WORLD.town.z) < 430) return null;
-  if (distance2D(x, z, WORLD.lake.x, WORLD.lake.z) < WORLD.lake.radius + 60) return null;
+  if (distance2D(x, z, WORLD.town.x, WORLD.town.z) < 400) return null;
+  if (distance2D(x, z, WORLD.lake.x, WORLD.lake.z) < WORLD.lake.radius + 50) return null;
   const grove = fbm(x * 0.0011 + 20, z * 0.0011, 3, 53);
-  if (grove < 0.52 && rng() > 0.25) return null;
-  return { x, z, y: h, scale: 0.75 + rng() * 0.9, hue: rng() };
+  if (grove < 0.5 && rng() > 0.3) return null;
+  // Pines on the high ground, round oaks in the valley, a few turned amber.
+  const kind = h > 150 || grove > 0.68 ? "pine" : rng() > 0.86 ? "amber" : "oak";
+  return { x, z, y: h, scale: 0.75 + rng() * 1.05, hue: rng(), kind };
 });
 
-export const BUILDINGS = scatter(202, 150, (rng) => {
+export const BUILDINGS = scatter(202, 270, (rng) => {
   const angle = rng() * Math.PI * 2;
-  const radius = Math.pow(rng(), 0.6) * 400;
+  const radius = Math.pow(rng(), 0.62) * 430;
   const x = WORLD.town.x + Math.cos(angle) * radius;
   const z = WORLD.town.z + Math.sin(angle) * radius * 0.8;
   const h = terrainHeight(x, z);
   if (h < 8) return null;
+  const tall = radius < 140 && rng() > 0.45;
   return {
     x,
     z,
     y: h,
-    w: 16 + rng() * 26,
-    d: 16 + rng() * 26,
-    height: 12 + rng() * (radius < 150 ? 46 : 24),
-    rot: Math.floor(rng() * 4) * (Math.PI / 2) + (rng() - 0.5) * 0.2,
+    w: 15 + rng() * (tall ? 20 : 27),
+    d: 15 + rng() * (tall ? 20 : 27),
+    height: tall ? 34 + rng() * 44 : 10 + rng() * 22,
+    rot: Math.floor(rng() * 4) * (Math.PI / 2) + (rng() - 0.5) * 0.18,
     tone: rng(),
+    roof: tall ? "flat" : rng() > 0.35 ? "gable" : "flat",
+    roofTone: rng(),
   };
 });
+
+// The coast road: Ember Field to Port Sable, then on up the shore.
+export const COAST_ROAD = [
+  { x: 210, z: 520 },
+  { x: -180, z: 60 },
+  { x: -520, z: -620 },
+  { x: -820, z: -1380 },
+  { x: -1030, z: -2050 },
+  { x: -1180, z: -2520 },
+  { x: -1420, z: -2980 },
+  { x: -1750, z: -3520 },
+  { x: -1980, z: -4200 },
+];
+
+// The Ember River, out of Lake Ember and down to the sea past the field.
+export const RIVER = [
+  { x: 1480, z: -1960 },
+  { x: 980, z: -1420 },
+  { x: 560, z: -820 },
+  { x: 330, z: -260 },
+  { x: -60, z: 420 },
+  { x: -620, z: 980 },
+  { x: -1250, z: 1420 },
+  { x: -1900, z: 1780 },
+  { x: -2520, z: 2050 },
+];
+
+// Wind turbines on the ridge west of the lake, turning in the sea breeze.
+export const TURBINES = [
+  { x: 820, z: -3050 },
+  { x: 1120, z: -3280 },
+  { x: 1430, z: -3450 },
+  { x: 560, z: -2820 },
+  { x: 1750, z: -3560 },
+].map((spot, i) => ({ ...spot, y: terrainHeight(spot.x, spot.z), phase: i * 1.37 }));
+
+// Port Sable harbour: the lighthouse on the mole, cranes and container rows.
+export const LIGHTHOUSE = { x: -1880, z: -2920 };
+export const HARBOUR = {
+  quay: { x: -1720, z: -2620, w: 330, d: 90, rot: 0.5 },
+  cranes: [
+    { x: -1790, z: -2680, rot: 0.5 },
+    { x: -1660, z: -2560, rot: 0.5 },
+  ],
+  containers: scatter(404, 46, (rng) => {
+    const along = (rng() - 0.5) * 280;
+    const across = (rng() - 0.5) * 60;
+    const cos = Math.cos(0.5);
+    const sin = Math.sin(0.5);
+    return {
+      x: -1720 + along * cos - across * sin,
+      z: -2620 + along * sin + across * cos,
+      y: 9,
+      w: 24,
+      d: 10,
+      height: 8 + Math.floor(rng() * 3) * 8,
+      rot: 0.5,
+      tone: rng(),
+      container: true,
+    };
+  }),
+};
 
 export const FARM_BUILDINGS = [
   { x: WORLD.farm.x - 90, z: WORLD.farm.z + 40, w: 54, d: 30, height: 17, rot: 0.2, tone: 0.15, barn: true },
@@ -109,15 +176,15 @@ export const FARM_BUILDINGS = [
   { x: WORLD.farm.x + 150, z: WORLD.farm.z + 90, w: 22, d: 22, height: 26, rot: 0, tone: 0.85, silo: true },
 ];
 
-export const CLOUDS = scatter(303, 90, (rng) => {
-  const x = -5200 + rng() * 11000;
-  const z = -6200 + rng() * 11600;
+export const CLOUDS = scatter(303, 140, (rng) => {
+  const x = -5600 + rng() * 11800;
+  const z = -6600 + rng() * 12400;
   return {
     x,
     z,
-    y: 780 + rng() * 560,
-    scale: 85 + rng() * 185,
-    puffs: 4 + Math.floor(rng() * 4),
+    y: 720 + rng() * 640,
+    scale: 80 + rng() * 230,
+    puffs: 5 + Math.floor(rng() * 5),
     seed: Math.floor(rng() * 100000),
     drift: 0.6 + rng() * 0.8,
   };
@@ -145,22 +212,29 @@ export function biomeColour(height, slope, x, z) {
   if (slope > 0.55) return [118, 106, 98]; // bare rock
   if (height > 470) return [238, 242, 246]; // snow cap
   if (height > 360) return [150, 142, 132]; // high scree
-  const field = Math.floor(fbm(x * 0.0009 - 12, z * 0.0009 + 5, 2, 71) * 5);
-  if (height < 90 && patch > 0.62) {
+  const field = Math.floor(fbm(x * 0.0009 - 12, z * 0.0009 + 5, 2, 71) * 7);
+  if (height < 95 && patch > 0.58) {
+    // A patchwork of worked fields: wheat, pasture, plough and lavender.
     const crops = [
-      [176, 158, 74],
-      [128, 164, 76],
-      [196, 132, 66],
-      [104, 150, 84],
-      [188, 176, 96],
+      [186, 162, 72],
+      [122, 168, 74],
+      [202, 134, 64],
+      [96, 152, 82],
+      [196, 182, 98],
+      [142, 122, 168],
+      [168, 96, 58],
     ];
-    return crops[field % crops.length];
+    const crop = crops[field % crops.length];
+    // Plough stripes across each field, read from the air as texture.
+    const stripe = 0.92 + 0.08 * Math.sin((x + z) * 0.045);
+    return crop.map((v) => Math.round(v * stripe));
   }
-  if (patch > 0.55) return [52, 104, 58]; // pine forest floor
+  if (patch > 0.55) return [46, 98, 54]; // pine forest floor
   const t = clamp((height - 10) / 260, 0, 1);
+  const mottle = 0.94 + patch * 0.12;
   return [
-    Math.round(96 + t * 40 - patch * 18),
-    Math.round(150 - t * 34),
-    Math.round(72 + t * 26),
+    Math.round((92 + t * 44 - patch * 18) * mottle),
+    Math.round((152 - t * 36) * mottle),
+    Math.round((70 + t * 28) * mottle),
   ];
 }

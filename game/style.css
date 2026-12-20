@@ -70,16 +70,16 @@ html, body {
 #panel .missions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin: 16px 0 6px;
+  gap: 7px;
+  margin: 13px 0 5px;
   text-align: left;
 }
 #panel .mission {
   border: 1px solid rgba(255, 247, 232, 0.22);
   border-radius: 10px;
-  padding: 9px 12px;
-  font-size: 13.5px;
-  line-height: 1.4;
+  padding: 7px 11px;
+  font-size: 12.5px;
+  line-height: 1.35;
   background: rgba(255, 255, 255, 0.05);
 }
 #panel .mission b { color: var(--amber); letter-spacing: 0.04em; }

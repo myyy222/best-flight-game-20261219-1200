@@ -1,8 +1,9 @@
 // The pilot's instruments: HUD tapes, compass, artificial horizon, gauges,
 // mission card and minimap — plus the lit cockpit panel for the inside view.
 
-import { AIRFIELD, WORLD, compassPoint, feet, formatClock, headingDegrees, knots } from "./config.js";
+import { AIRFIELD, MISSIONS, WORLD, compassPoint, feet, formatClock, headingDegrees, knots } from "./config.js";
 import { clamp } from "./random.js";
+import { radioLine } from "./traffic.js";
 
 const INK = "#fff7e8";
 const AMBER = "#ffb340";
@@ -189,10 +190,28 @@ function annunciators(ctx, plane, game) {
   }
 }
 
+function radioAndFlightData(ctx, plane, game) {
+  // The tower and your wingmen, one line at a time, under the mission card.
+  const cardBottom = 16 + 86 + game.mission.objectives.length * 22;
+  panel(ctx, 22, cardBottom + 10, 458, 34, 9);
+  text(ctx, "◉", 38, cardBottom + 32, 13, TEAL, "left", 800);
+  text(ctx, radioLine(game.mission.id, game.time), 58, cardBottom + 32, 11.8, "rgba(207,227,238,0.95)", "left", 600);
+  // G load and angle of attack, the two numbers that keep wings attached.
+  const gLoad = 1 / Math.max(0.35, Math.cos(plane.roll)) + plane.pitch * 0.8;
+  const aoa = clamp(7.5 + (30 - plane.speed) * 0.18 + plane.pitch * 9, 0, 18);
+  panel(ctx, 26, 478, 104, 44, 10);
+  text(ctx, "G", 40, 496, 11.5, "rgba(255,247,232,0.75)", "left", 700);
+  text(ctx, gLoad.toFixed(1), 116, 512, 16, gLoad > 3.2 ? RED : TEAL, "right", 800);
+  panel(ctx, 140, 478, 104, 44, 10);
+  text(ctx, "AoA", 154, 496, 11.5, "rgba(255,247,232,0.75)", "left", 700);
+  text(ctx, `${aoa.toFixed(0)}°`, 230, 512, 16, aoa > 13 ? RED : AMBER, "right", 800);
+}
+
 function missionCard(ctx, game) {
   const mission = game.mission;
   panel(ctx, 22, 16, 364, 86 + mission.objectives.length * 22, 14);
   text(ctx, mission.title.toUpperCase(), 40, 44, 15, AMBER, "left", 800);
+  text(ctx, `SORTIE ${game.missionIndex + 1}/${MISSIONS.length}`, 368, 62, 11, "rgba(255,247,232,0.6)", "right", 700);
   text(ctx, `SCORE ${game.score.toLocaleString("en-US")}`, 368, 44, 13.5, TEAL, "right", 800);
   let y = 72;
   mission.objectives.forEach((objective, i) => {
@@ -265,6 +284,10 @@ function minimap(ctx, plane, game) {
     if (i < game.dropIndex) return;
     plot(drop.x, drop.z, i === game.dropIndex ? AMBER : TEAL, 5);
   });
+  // Living traffic on the chart: wingmen, boats and balloons.
+  for (const wingman of game.wingmen ?? []) plot(wingman.x, wingman.z, "#ffffff", 3.2);
+  for (const boat of game.boats ?? []) plot(boat.x, boat.z, "#bfe6f2", 2.6);
+  for (const balloon of game.balloons ?? []) plot(balloon.x, balloon.z, "#ff9e64", 3);
   ctx.restore();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
@@ -322,6 +345,7 @@ export function drawHud(ctx, plane, game) {
     AMBER,
   );
   missionCard(ctx, game);
+  radioAndFlightData(ctx, plane, game);
   minimap(ctx, plane, game);
   if (game.cameraMode !== "cockpit") annunciators(ctx, plane, game);
   if (game.paused) {

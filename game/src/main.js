@@ -10,7 +10,8 @@ import { gradeLanding, newAircraft, stepFlight } from "./physics.js";
 import { PALETTES, Renderer, basisFrom } from "./render.js";
 import { angleWrap, clamp, distance2D } from "./random.js";
 import { shotPose } from "./shots.js";
-import { groundHeightAt, terrainHeight } from "./world.js";
+import { balloonPoses, boatPoses, carPoses, wingmanPoses } from "./traffic.js";
+import { COAST_ROAD, groundHeightAt, terrainHeight } from "./world.js";
 
 const canvas = document.getElementById("sky");
 const panel = document.getElementById("panel");
@@ -37,6 +38,10 @@ class Game {
     this.messageUntil = 0;
     this.crates = [];
     this.particles = [];
+    this.trails = [];
+    this.wingmen = [];
+    this.boats = [];
+    this.balloons = [];
     this.cargo = 0;
     this.ringIndex = 0;
     this.dropIndex = 0;
@@ -65,12 +70,19 @@ class Game {
     this.cargo = mission.cargo;
     this.crates = [];
     this.particles = [];
+    this.trails = [];
     this.score = 0;
     this.elapsed = 0;
     this.debrief = null;
     this.plane = newAircraft(mission.airborneStart ?? null);
     this.plane.fuel = mission.fuel;
-    this.paletteName = mission.storm ? "storm" : mission.dusk ? "dusk" : "golden";
+    this.paletteName = mission.storm
+      ? "storm"
+      : mission.night
+        ? "night"
+        : mission.dusk
+          ? "dusk"
+          : "golden";
     this.cameraMode = "chase";
     if (parked) {
       this.plane.x = 120;
@@ -103,7 +115,8 @@ class Game {
     if (pose.fallingCrate) this.crates.push({ ...pose.fallingCrate, landed: false });
     this.windNow = this.mission.wind;
     this.say(pose.message ?? "", 9999);
-    this.time = 42.5;
+    this.time = pose.time ?? 42.5;
+    if (pose.trails) this.seedTrails(pose.trails);
     panel.classList.remove("show");
   }
 
@@ -141,7 +154,7 @@ class Game {
       thread the rings, drop the crates, answer the flare, and bring her home
       on the fuel you have.</p>
       <div class="missions">${cards}</div>
-      <p class="keys"><b>1–5</b> choose a mission · <b>Enter</b> fly the next sortie<br>
+      <p class="keys"><b>1–8</b> choose a mission · <b>Enter</b> fly the next sortie<br>
       <b>W/S</b> throttle · <b>←→↑↓</b> / mouse fly · <b>A/D</b> bank · <b>Q/E</b> rudder ·
       <b>G</b> gear · <b>F</b> flaps · <b>X</b> drop · <b>C</b> camera</p>`;
     panel.classList.add("show");
@@ -256,7 +269,7 @@ class Game {
     if (input.wasPressed("g")) {
       this.plane.gearDown = !this.plane.gearDown;
       this.say(this.plane.gearDown ? "GEAR DOWN — THREE GREENS" : "GEAR UP", 2);
-      sound.tone(340, 0.18, "triangle", 0.08);
+      sound.gearClunk(this.plane.gearDown);
     }
     if (input.wasPressed("f")) {
       this.plane.flaps = (this.plane.flaps + 1) % 3;
@@ -366,6 +379,66 @@ class Game {
     }
   }
 
+  // Wingtip ribbons: white vapour in a hard bank, ember smoke at the airshow.
+  trailStyle() {
+    return this.mission.id === "airshow"
+      ? { colour: "rgba(255,122,77,1)", alpha: 0.42 }
+      : { colour: "rgba(255,252,246,1)", alpha: 0.34 };
+  }
+
+  wingtip(right) {
+    const plane = this.plane;
+    const basis = basisFrom(plane.heading, plane.pitch, plane.roll);
+    return {
+      x: plane.x + basis.r.x * right + basis.u.x * 1.05 - basis.f.x * 0.4,
+      y: plane.y + basis.r.y * right + basis.u.y * 1.05 - basis.f.y * 0.4,
+      z: plane.z + basis.r.z * right + basis.u.z * 1.05 - basis.f.z * 0.4,
+    };
+  }
+
+  seedTrails(length = 70) {
+    // Lay a ribbon behind each wingtip along the turn the pose is flying,
+    // so a frozen screenshot shows the same trails live flight would.
+    const plane = this.plane;
+    const style = this.trailStyle();
+    this.trails = [-7.6, 7.6].map((right) => {
+      const points = [];
+      for (let i = length; i >= 0; i -= 1) {
+        const back = i * plane.speed * 0.045;
+        const turn = plane.roll * back * 0.012;
+        const heading = plane.heading + turn;
+        const basis = basisFrom(heading, plane.pitch, plane.roll);
+        points.push({
+          x: plane.x - Math.sin(heading) * back + basis.r.x * right,
+          y: plane.y - Math.sin(plane.pitch) * back + basis.u.y * 1.05 + Math.sin(i * 0.35) * 0.4,
+          z: plane.z + Math.cos(heading) * back + basis.r.z * right,
+        });
+      }
+      return { points, ...style };
+    });
+  }
+
+  updateTrails() {
+    const plane = this.plane;
+    const laying =
+      this.screen === "flying" &&
+      !plane.onGround &&
+      (Math.abs(plane.roll) > 0.34 || this.mission.id === "airshow" || plane.y > 620);
+    if (!laying) {
+      for (const trail of this.trails) trail.points.shift();
+      this.trails = this.trails.filter((trail) => trail.points.length > 2);
+      return;
+    }
+    if (this.trails.length !== 2) {
+      const style = this.trailStyle();
+      this.trails = [-7.6, 7.6].map(() => ({ points: [], ...style }));
+    }
+    [-7.6, 7.6].forEach((right, i) => {
+      this.trails[i].points.push(this.wingtip(right));
+      if (this.trails[i].points.length > 90) this.trails[i].points.shift();
+    });
+  }
+
   spawnParticles(dt) {
     const plane = this.plane;
     if (this.screen !== "flying" || plane.onGround) return;
@@ -454,6 +527,7 @@ class Game {
     this.checkRings(previous);
     this.updateCrates(dt);
     this.spawnParticles(dt);
+    this.updateTrails();
     sound.update(plane, true);
     // Ditching in the sea ends the sortie kindly but firmly.
     if (!plane.onGround && plane.y <= 3 && plane.x < WORLD.coastX) {
@@ -494,15 +568,16 @@ class Game {
         roll: plane.roll,
       };
     }
-    // Chase: behind and above, lagging the bank so the world swings gently.
-    const back = 21 + plane.speed * 0.07;
+    // Chase: behind, above and a touch to starboard, so the Kestrel shows
+    // her flank and the world swings gently as she banks.
+    const back = 20 + plane.speed * 0.065;
     const basis = basisFrom(plane.heading, plane.pitch * 0.55, 0);
     return {
-      x: plane.x - basis.f.x * back,
-      y: plane.y - basis.f.y * back + 7.2,
-      z: plane.z - basis.f.z * back,
-      heading: plane.heading,
-      pitch: plane.pitch * 0.72 - 0.045,
+      x: plane.x - basis.f.x * back + basis.r.x * 5.2,
+      y: plane.y - basis.f.y * back + 6.4,
+      z: plane.z - basis.f.z * back + basis.r.z * 5.2,
+      heading: plane.heading - 0.1,
+      pitch: plane.pitch * 0.72 - 0.05,
       roll: plane.roll * 0.55,
     };
   }
@@ -510,13 +585,24 @@ class Game {
   draw() {
     const palette = PALETTES[this.paletteName];
     const plane = this.plane;
+    const dark = this.paletteName === "dusk" || this.paletteName === "night";
+    // Living traffic, recomputed from the clock each frame.
+    this.wingmen = this.screen === "flying" ? wingmanPoses(plane, this.time) : [];
+    this.boats = boatPoses(this.time);
+    this.balloons = balloonPoses(this.time);
     renderer.setCamera(this.cameraFor());
     renderer.drawSky(palette, this.time);
     renderer.drawClouds(palette, this.time, this.mission.wind);
     renderer.drawTerrain(palette, plane);
     renderer.drawWater(palette, this.time);
-    renderer.drawRunway(this.time, this.paletteName === "dusk");
-    renderer.drawScenery(palette, plane, this.paletteName === "dusk");
+    renderer.drawCloudShadows(this.time, this.mission.wind);
+    renderer.drawRoadsRiverAndBridge(palette, dark);
+    renderer.drawRunway(this.time, dark);
+    renderer.drawScenery(palette, plane, dark);
+    renderer.drawTurbines(this.time);
+    renderer.drawBoats(this.boats, this.time);
+    renderer.drawBalloons(this.balloons);
+    renderer.drawCars(carPoses(COAST_ROAD, this.time), dark);
     (this.mission.drops ?? []).forEach((drop, i) => {
       renderer.drawDropTarget(drop, i < this.dropIndex ? "done" : i === this.dropIndex ? "next" : "waiting", this.time);
     });
@@ -524,9 +610,16 @@ class Game {
       renderer.drawRing(ring, i < this.ringIndex ? "done" : i === this.ringIndex ? "next" : "waiting", this.time);
     });
     renderer.drawCrates(this.crates);
+    renderer.drawTrails(this.trails);
     renderer.drawParticles(this.particles);
     renderer.drawBirds(this.time);
     if (this.cameraMode !== "cockpit" || this.screen !== "flying") {
+      // Wingmen first, far one before near, then the Kestrel herself.
+      const ordered = [...this.wingmen].sort(
+        (a, b) =>
+          Math.hypot(b.x - plane.x, b.z - plane.z) - Math.hypot(a.x - plane.x, a.z - plane.z),
+      );
+      for (const wingman of ordered) renderer.drawAircraft(wingman, this.time);
       renderer.drawAircraft(plane, this.time);
     }
     if (this.mission.storm && this.screen === "flying") renderer.drawRain(this.time, 1);
